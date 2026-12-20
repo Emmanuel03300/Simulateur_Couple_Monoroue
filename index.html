@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Surface de Réponse : Coefficient de Traction (CT)</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background-color: #16181d;
+      color: #e6e8ec;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+      margin: 0;
+    }
+    h1 { font-size: 1.4rem; margin-bottom: 5px; text-align: center; }
+    p.subtitle { color: #9aa0a6; font-size: 0.9rem; margin-top: 0; margin-bottom: 20px; text-align: center; }
+    .dashboard { display: flex; flex-wrap: wrap; gap: 20px; max-width: 1180px; width: 100%; justify-content: center; }
+    .panel { background-color: #22252e; padding: 18px; border-radius: 10px; width: 340px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); display: flex; flex-direction: column; gap: 14px; }
+    .control-group { display: flex; flex-direction: column; gap: 6px; }
+    label { font-size: 0.9rem; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+    .badge { background-color: #2b8a3e; color: white; padding: 2px 8px; border-radius: 5px; font-size: 0.88rem; }
+    .badge-blue { background-color: #1971c2; color: white; padding: 2px 8px; border-radius: 5px; font-size: 0.88rem; }
+    input[type="range"] { width: 100%; cursor: pointer; }
+    .sim-box { background-color: #1a1c23; padding: 14px; border-radius: 8px; border-left: 4px solid #ff4d4f; display: flex; flex-direction: column; gap: 10px; }
+    .sim-box h3 { margin: 0; font-size: 0.95rem; color: #ff7875; }
+    .result-display { background-color: #262a36; padding: 10px; border-radius: 6px; text-align: center; border: 1px solid #3a3f4d; }
+    .result-display .ct-val { font-size: 1.35rem; font-weight: bold; color: #ffffff; display: block; margin-top: 2px; }
+    .result-display .sub-val { font-size: 0.82rem; color: #adb5bd; }
+    .info-box { background-color: #1a1c23; padding: 12px; border-radius: 8px; border-left: 4px solid #4dabf7; font-size: 0.84rem; line-height: 1.5; }
+    .info-box strong { color: #4dabf7; }
+    canvas { background-color: #1e212b; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); cursor: grab; max-width: 100%; }
+    canvas:active { cursor: grabbing; }
+    .legend { display: flex; align-items: center; justify-content: space-between; font-size: 0.82rem; margin-top: 6px; font-weight: bold; }
+    .gradient-bar { height: 10px; flex-grow: 1; margin: 0 8px; border-radius: 4px; background: linear-gradient(to right, rgb(59,76,192), rgb(110,180,180), rgb(180,210,100), rgb(235,140,60), rgb(180,4,38)); }
+  </style>
+</head>
+<body>
+
+  <h1>Surface de Réponse : Coefficient de Traction (CT)</h1>
+  <p class="subtitle">Couple maxi à la roue : 2000 daN·m | Plage utile : 0 ≤ CT ≤ 0.85</p>
+
+  <div class="dashboard">
+    <div class="panel">
+      <div class="control-group">
+        <label for="sliderRoul">
+          Résistance au roulement :
+          <span class="badge" id="valRoul">20.0 %</span>
+        </label>
+        <input type="range" id="sliderRoul" min="0" max="25" step="0.5" value="20">
+      </div>
+
+      <div class="sim-box">
+        <h3>Point de fonctionnement testé</h3>
+        
+        <div class="control-group">
+          <label for="sliderPoidsUser">
+            Poids adhérent (P) :
+            <span class="badge-blue" id="valPoidsUser">3500 daN</span>
+          </label>
+          <input type="range" id="sliderPoidsUser" min="2000" max="5500" step="50" value="3500">
+        </div>
+
+        <div class="control-group">
+          <label for="sliderRayonUser">
+            Rayon sous charge (R) :
+            <span class="badge-blue" id="valRayonUser">0.80 m</span>
+          </label>
+          <input type="range" id="sliderRayonUser" min="0.50" max="1.10" step="0.01" value="0.80">
+        </div>
+
+        <div class="result-display">
+          <span class="sub-val">Coefficient de traction calculé :</span>
+          <span class="ct-val" id="resCTUser">CT = 0.514</span>
+          <span class="sub-val" id="resEffortUser">Effort barre : 1800 daN</span>
+        </div>
+      </div>
+
+      <div class="info-box">
+        <strong>Hypothèses & Échelle (CT) :</strong><br>
+        • C<sub>max</sub> = <b>2000 daN·m</b> | F<sub>barre</sub> = (C<sub>max</sub> / R) − (%<sub>roul</sub> × P)<br>
+        • Point rouge/blanc : point spécifique
+        <div class="legend">
+          <span>0.00</span>
+          <div class="gradient-bar"></div>
+          <span>0.85</span>
+        </div>
+      </div>
+    </div>
+
+    <canvas id="canvas3D" width="760" height="560"></canvas>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas3D');
+    const ctx = canvas.getContext('2d');
+
+    const sliderRoul = document.getElementById('sliderRoul');
+    const valRoul = document.getElementById('valRoul');
+    const sliderPoidsUser = document.getElementById('sliderPoidsUser');
+    const valPoidsUser = document.getElementById('valPoidsUser');
+    const sliderRayonUser = document.getElementById('sliderRayonUser');
+    const valRayonUser = document.getElementById('valRayonUser');
+    const resCTUser = document.getElementById('resCTUser');
+    const resEffortUser = document.getElementById('resEffortUser');
+
+    const COUPLE_MAX = 2000;
+    const CT_MIN = 0.0;
+    const CT_MAX = 0.85;
+    const N = 32;
+
+    let rotZ = -2.35;
+    let rotX = 0.55;
+    let isDragging = false;
+    let lastX = 0, lastY = 0;
+
+    canvas.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+    window.addEventListener('mouseup', () => { isDragging = false; });
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      rotZ += (e.clientX - lastX) * 0.008;
+      rotX = Math.max(0.15, Math.min(1.3, rotX + (e.clientY - lastY) * 0.008));
+      lastX = e.clientX;
+      lastY = e.clientY;
+      dessiner();
+    });
+
+    function projeter(nx, ny, nz) {
+      const x1 = nx * Math.cos(rotZ) - ny * Math.sin(rotZ);
+      const y1 = nx * Math.sin(rotZ) + ny * Math.cos(rotZ);
+      const y2 = y1 * Math.cos(rotX) - nz * Math.sin(rotX);
+      const z2 = y1 * Math.sin(rotX) + nz * Math.cos(rotX);
+
+      const echelle = 265;
+      return {
+        x: canvas.width / 2 + x1 * echelle,
+        y: canvas.height / 2 + 25 - z2 * echelle,
+        profondeur: y2
+      };
+    }
+
+    function couleurCT(ct) {
+      const t = Math.max(0, Math.min(1, (ct - CT_MIN) / (CT_MAX - CT_MIN)));
+      const r = Math.round(59 + t * (220 - 59));
+      const g = Math.round(76 + Math.sin(t * Math.PI) * 145);
+      const b = Math.round(192 - t * (192 - 38));
+      return "rgb(" + r + "," + g + "," + b + ")";
+    }
+
+    function calculerCT(R, P, kRoul) {
+      return ((COUPLE_MAX / R) - (kRoul * P)) / P;
+    }
+
+    function dessinerSegment(pA, pB) {
+      ctx.beginPath();
+      ctx.moveTo(pA.x, pA.y);
+      ctx.lineTo(pB.x, pB.y);
+      ctx.stroke();
+    }
+
+    function obtenirPointFacette(f, idx) {
+      if (idx === 0) return f.p1;
+      if (idx === 1) return f.p2;
+      if (idx === 2) return f.p3;
+      return f.p4;
+    }
+    function tracerContoursFacette(f, labelsPlaces, listeLabels) {
+      for (let step = 1; step <= 8; step++) {
+        const niveau = Math.round(step * 10) / 100;
+        let pInter1 = null;
+        let pInter2 = null;
+
+        for (let k = 0; k < 4; k++) {
+          const pA = obtenirPointFacette(f, k);
+          const pB = obtenirPointFacette(f, (k + 1) % 4);
+          if ((pA.ct <= niveau && pB.ct >= niveau) || (pA.ct >= niveau && pB.ct <= niveau)) {
+            if (Math.abs(pB.ct - pA.ct) > 0.000001) {
+              const frac = (niveau - pA.ct) / (pB.ct - pA.ct);
+              const pt = {
+                x: pA.x + frac * (pB.x - pA.x),
+                y: pA.y + frac * (pB.y - pA.y)
+              };
+              if (!pInter1) pInter1 = pt;
+              else pInter2 = pt;
+            }
+          }
+        }
+
+        if (pInter1 && pInter2) {
+          ctx.beginPath();
+          ctx.moveTo(pInter1.x, pInter1.y);
+          ctx.lineTo(pInter2.x, pInter2.y);
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          const cle = "N" + step;
+          if (!labelsPlaces[cle] && f.i >= 13 && f.i <= 17) {
+            labelsPlaces[cle] = true;
+            listeLabels.push({
+              texte: niveau.toFixed(1),
+              x: (pInter1.x + pInter2.x) / 2,
+              y: (pInter1.y + pInter2.y) / 2
+            });
+          }
+        }
+      }
+    }
+
+    function dessiner() {
+      const pct = parseFloat(sliderRoul.value);
+      valRoul.textContent = pct.toFixed(1) + " %";
+      const kRoul = pct / 100;
+
+      const userP = parseFloat(sliderPoidsUser.value);
+      const userR = parseFloat(sliderRayonUser.value);
+      valPoidsUser.textContent = userP + " daN";
+      valRayonUser.textContent = userR.toFixed(2) + " m";
+
+      const userEffortBarre = (COUPLE_MAX / userR) - (kRoul * userP);
+      const userCT = userEffortBarre / userP;
+
+      resCTUser.textContent = "CT = " + userCT.toFixed(3);
+      if (userCT > CT_MAX) {
+        resCTUser.style.color = "#ff7875";
+        resEffortUser.textContent = "Hors limite (patinage > 0.85)";
+      } else if (userCT < CT_MIN) {
+        resCTUser.style.color = "#ff7875";
+        resEffortUser.textContent = "Hors limite (avancement impossible < 0)";
+      } else {
+        resCTUser.style.color = "#52c41a";
+        resEffortUser.textContent = "Effort barre : " + Math.round(userEffortBarre) + " daN";
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const zMinBox = -0.45;
+      const zMaxBox = 0.45;
+      ctx.strokeStyle = "#3a3f4d";
+      ctx.lineWidth = 1;
+
+      const c0 = projeter(-0.5, -0.5, zMinBox);
+      const c1 = projeter(0.5, -0.5, zMinBox);
+      const c2 = projeter(0.5, 0.5, zMinBox);
+      const c3 = projeter(-0.5, 0.5, zMinBox);
+      const c4 = projeter(-0.5, -0.5, zMaxBox);
+      const c5 = projeter(0.5, -0.5, zMaxBox);
+      const c6 = projeter(0.5, 0.5, zMaxBox);
+      const c7 = projeter(-0.5, 0.5, zMaxBox);
+
+      dessinerSegment(c0, c1); dessinerSegment(c1, c2); dessinerSegment(c2, c3); dessinerSegment(c3, c0);
+      dessinerSegment(c4, c5); dessinerSegment(c5, c6); dessinerSegment(c6, c7); dessinerSegment(c7, c4);
+      dessinerSegment(c0, c4); dessinerSegment(c1, c5); dessinerSegment(c2, c6); dessinerSegment(c3, c7);
+
+      ctx.fillStyle = "#9aa0a6";
+      ctx.font = "11px sans-serif";
+
+      // Ticks Axe Poids P
+      for (let valP = 2000; valP <= 5500; valP += 1000) {
+        const ny = -0.5 + (valP - 2000) / 3500;
+        const pTick = projeter(0.5, ny, zMinBox);
+        const pExt = projeter(0.54, ny, zMinBox);
+        ctx.strokeStyle = "#6c7385";
+        dessinerSegment(pTick, pExt);
+        ctx.textAlign = "right";
+        ctx.fillText(valP, pExt.x - 4, pExt.y + 8);
+      }
+
+      // Ticks Axe Rayon R
+      for (let stepR = 0; stepR <= 3; stepR++) {
+        const valR = 0.5 + stepR * 0.2;
+        const nx = -0.5 + (valR - 0.5) / 0.6;
+        const pTick = projeter(nx, 0.5, zMinBox);
+        const pExt = projeter(nx, 0.54, zMinBox);
+        ctx.strokeStyle = "#6c7385";
+        dessinerSegment(pTick, pExt);
+        ctx.textAlign = "left";
+        ctx.fillText(valR.toFixed(1), pExt.x + 4, pExt.y + 6);
+      }
+
+      // Ticks Axe Z (CT)
+      for (let stepZ = 0; stepZ <= 4; stepZ++) {
+        const valCT = stepZ === 4 ? 0.85 : stepZ * 0.2;
+        const nz = zMinBox + (valCT / CT_MAX) * (zMaxBox - zMinBox);
+        const pTick = projeter(0.5, -0.5, nz);
+        const pExt = projeter(0.54, -0.54, nz);
+        ctx.strokeStyle = "#6c7385";
+        dessinerSegment(pTick, pExt);
+        ctx.textAlign = "right";
+        const offsetY = stepZ === 0 ? -2 : 4;
+        ctx.fillText(valCT.toFixed(2), pExt.x - 5, pExt.y + offsetY);
+      }
+
+      const grille = [];
+      for (let j = 0; j <= N; j++) {
+        const ligne = [];
+        const ny = -0.5 + j / N;
+        const P = 2000 + (j / N) * 3500;
+
+        for (let i = 0; i <= N; i++) {
+          const nx = -0.5 + i / N;
+          const R = 0.5 + (i / N) * 0.6;
+          const ct = calculerCT(R, P, kRoul);
+
+          const nz = zMinBox + (ct / CT_MAX) * (zMaxBox - zMinBox);
+          const proj = projeter(nx, ny, nz);
+          ligne.push({ x: proj.x, y: proj.y, prof: proj.profondeur, ct: ct });
+        }
+        grille.push(ligne);
+      }
+
+      const facettes = [];
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          const p1 = grille[j][i];
+          const p2 = grille[j][i + 1];
+          const p3 = grille[j + 1][i + 1];
+          const p4 = grille[j + 1][i];
+
+          if (p1.ct > CT_MAX || p2.ct > CT_MAX || p3.ct > CT_MAX || p4.ct > CT_MAX) continue;
+          if (p1.ct < CT_MIN || p2.ct < CT_MIN || p3.ct < CT_MIN || p4.ct < CT_MIN) continue;
+
+          const ctMoy = (p1.ct + p2.ct + p3.ct + p4.ct) / 4;
+          const profMoy = (p1.prof + p2.prof + p3.prof + p4.prof) / 4;
+          facettes.push({ p1: p1, p2: p2, p3: p3, p4: p4, ct: ctMoy, prof: profMoy, i: i, j: j });
+        }
+      }
+
+      facettes.sort((a, b) => b.prof - a.prof);
+
+      const labelsPlaces = {};
+      const listeLabels = [];
+
+      facettes.forEach(f => {
+        ctx.beginPath();
+        ctx.moveTo(f.p1.x, f.p1.y);
+        ctx.lineTo(f.p2.x, f.p2.y);
+        ctx.lineTo(f.p3.x, f.p3.y);
+        ctx.lineTo(f.p4.x, f.p4.y);
+        ctx.closePath();
+
+        ctx.fillStyle = couleurCT(f.ct);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.15)";
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+
+        tracerContoursFacette(f, labelsPlaces, listeLabels);
+      });
+
+      // Étiquettes des contours au premier plan
+      listeLabels.forEach(lbl => {
+        ctx.save();
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "rgba(18, 20, 26, 0.88)";
+        ctx.beginPath();
+        ctx.roundRect(lbl.x - 14, lbl.y - 8, 28, 16, 4);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(lbl.texte, lbl.x, lbl.y);
+        ctx.restore();
+      });
+
+      // Point spécifique choisi par l'utilisateur (sans ligne verticale)
+      const userNx = -0.5 + (userR - 0.5) / 0.6;
+      const userNy = -0.5 + (userP - 2000) / 3500;
+      const ctClamped = Math.max(CT_MIN, Math.min(CT_MAX, userCT));
+      const userNz = zMinBox + (ctClamped / CT_MAX) * (zMaxBox - zMinBox);
+
+      const ptSurface = projeter(userNx, userNy, userNz);
+
+      ctx.beginPath();
+      ctx.arc(ptSurface.x, ptSurface.y, 6, 0, Math.PI * 2);
+      ctx.fillStyle = (userCT >= CT_MIN && userCT <= CT_MAX) ? "#ffffff" : "#ff4d4f";
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "#d9363e";
+      ctx.stroke();
+
+      // Étiquette du point utilisateur
+      ctx.save();
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "left";
+      const txtPoint = "CT = " + userCT.toFixed(2);
+      ctx.fillStyle = "rgba(18, 20, 26, 0.9)";
+      ctx.beginPath();
+      ctx.roundRect(ptSurface.x + 10, ptSurface.y - 10, 64, 20, 4);
+      ctx.fill();
+      ctx.strokeStyle = "#ff4d4f";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = "#ff7875";
+      ctx.fillText(txtPoint, ptSurface.x + 15, ptSurface.y + 4);
+      ctx.restore();
+
+      // Titres des axes
+      ctx.fillStyle = "#e6e8ec";
+      ctx.font = "bold 13px sans-serif";
+
+      const midGauche = projeter(0.5, 0, zMinBox);
+      ctx.textAlign = "right";
+      ctx.fillText("Poids P (daN)", midGauche.x - 42, midGauche.y + 24);
+
+      const midDroite = projeter(0, 0.5, zMinBox);
+      ctx.textAlign = "left";
+      ctx.fillText("Rayon R (m)", midDroite.x + 42, midDroite.y + 24);
+
+      const lblCT = projeter(0.5, -0.5, zMaxBox + 0.08);
+      ctx.textAlign = "center";
+      ctx.fillText("CT (0 → 0.85)", lblCT.x - 15, lblCT.y);
+    }
+
+    sliderRoul.addEventListener('input', dessiner);
+    sliderPoidsUser.addEventListener('input', dessiner);
+    sliderRayonUser.addEventListener('input', dessiner);
+    dessiner();
+  </script>
+</body>
+</html>
